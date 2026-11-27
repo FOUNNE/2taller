@@ -77,6 +77,32 @@
   }
   .punto.late{animation:late 2.4s ease-in-out infinite}
   @keyframes late{0%,100%{opacity:1}50%{opacity:.25}}
+
+  /* En pantallas chicas el encabezado y el pie se achican para dejarle
+     a la nube el alto que necesita. */
+  @media (max-width:640px){
+    header{padding:10px 14px 0}
+    .fila{gap:12px;align-items:flex-start}
+    h1{font-size:18px;letter-spacing:-.01em}
+    .kicker{font-size:10px;margin:0 0 3px;letter-spacing:.09em}
+    .cifras{gap:14px}
+    .cifra b{font-size:23px}
+    .cifra span{font-size:9px}
+    .arco{height:9px;margin-top:8px}
+    footer{
+      padding:7px 14px 11px;flex-direction:column;align-items:flex-start;gap:3px;
+    }
+    .url{font-size:12px}
+    .url code{font-size:13px}
+    .ayuda{text-align:left;font-size:10px}
+    .vacio{font-size:16px;padding:0 20px}
+  }
+  @media (max-height:460px){
+    header{padding:8px 16px 0}
+    h1{font-size:17px}
+    .arco{height:8px;margin-top:6px}
+    footer{padding:6px 16px 8px}
+  }
 </style>
 </head>
 <body>
@@ -110,7 +136,8 @@
 </main>
 
 <footer>
-    <div class="ayuda"><span class="punto late"></span>Se actualiza solo cada 5 segundos · F para pantalla completa</div>
+  <div class="url">Sumá los de tu mesa en <code id="urlMesa">founne.github.io/2taller</code></div>
+  <div class="ayuda"><span class="punto late"></span>Se actualiza solo cada 5 segundos · F para pantalla completa</div>
 </footer>
 
 <script>
@@ -154,33 +181,52 @@ function agrupar(lista){
 function acomodar(items, W, H, escala){
   const maxN = items[0].n;
   const minN = items[items.length - 1].n;
-  const techo = Math.min(150, Math.max(26, 1150 / Math.sqrt(items.length + 3)) * escala);
-  const piso  = Math.max(13, techo * 0.34);
+
+  // El tamaño sale del espacio REAL disponible, no de la cantidad de hashtags:
+  // si no, en una pantalla angosta el texto queda enorme y no entra nada.
+  const base  = Math.sqrt(W * H / Math.max(1, items.length)) * 0.62;
+  const techo = Math.min(150, Math.max(10, base * escala));
+  const piso  = Math.max(9, techo * 0.34);
 
   const tam = it => maxN === minN
     ? techo * 0.72
     : piso + (techo - piso) * Math.pow((it.n - minN) / (maxN - minN), 0.8);
 
+  // La espiral se estira hacia el lado largo de la pantalla: a lo ancho en un
+  // proyector, a lo alto en un celular.
+  const fx = W >= H ? W / H : 1;
+  const fy = H >  W ? H / W : 1;
+  const mx = W < 500 ? 8 : 20, my = W < 500 ? 6 : 12;
+
   const puestos = [];
   const ubicados = [];
 
   for (const it of items) {
-    const size = Math.max(12, Math.round(tam(it)));
     const txt = '#' + it.texto;
+    // Cada hashtag tiene su propio tope de ancho: uno muy largo se queda chico
+    // en vez de obligar a achicar a todos los demás.
+    medidor.font = '700 100px ' + FUENTE;
+    const w100 = medidor.measureText(txt).width;
+    const topeAncho = (W - 2 * mx - 12) * 100 / w100;
+    if (topeAncho < 9) return null;    // no entra ni en una línea propia
+
+    // floor y no round: redondear hacia arriba rompe el tope y el texto
+    // queda unos pixeles más ancho que el lienzo, con lo que no entra nunca.
+    const size = Math.max(9, Math.floor(Math.min(tam(it), topeAncho)));
     medidor.font = '700 ' + size + 'px ' + FUENTE;
     const w = medidor.measureText(txt).width;
     const h = size * 1.06;
 
     // espiral desde el centro hasta encontrar un hueco libre
     let x = 0, y = 0, ok = false;
-    const paso = Math.max(3.5, size / 14);
-    for (let t = 0; t < 9000; t++) {
+    const paso = Math.max(2.5, size / 14);
+    for (let t = 0; t < 14000; t++) {
       const ang = t * 0.2;
       const rad = paso * ang / 9;
-      x = W / 2 + rad * Math.cos(ang) * 1.75;   // elipse: la pantalla es más ancha que alta
-      y = H / 2 + rad * Math.sin(ang) * 0.95;
-      const caja = {x1: x - w/2 - 7, y1: y - h/2 - 3, x2: x + w/2 + 7, y2: y + h/2 + 3};
-      if (caja.x1 < 20 || caja.x2 > W - 20 || caja.y1 < 12 || caja.y2 > H - 12) continue;
+      x = W / 2 + rad * Math.cos(ang) * fx;
+      y = H / 2 + rad * Math.sin(ang) * fy;
+      const caja = {x1: x - w/2 - 6, y1: y - h/2 - 3, x2: x + w/2 + 6, y2: y + h/2 + 3};
+      if (caja.x1 < mx || caja.x2 > W - mx || caja.y1 < my || caja.y2 > H - my) continue;
       if (puestos.some(p => !(caja.x2 < p.x1 || caja.x1 > p.x2 || caja.y2 < p.y1 || caja.y1 > p.y2))) continue;
       puestos.push(caja); ok = true; break;
     }
@@ -188,6 +234,24 @@ function acomodar(items, W, H, escala){
     ubicados.push({it: it, x: x, y: y, size: size, txt: txt});
   }
   return ubicados;
+}
+
+/* Último recurso: si la nube no entra de ninguna manera, se apilan en columna.
+   Vale más una lista legible que una pantalla en blanco. */
+function enColumna(items, W, H){
+  const paso = (H - 16) / items.length;
+  const maxN = items[0].n, minN = items[items.length - 1].n;
+  return items.map((it, i) => {
+    let size = Math.max(9, Math.min(paso * 0.6, 90));
+    const txt = '#' + it.texto;
+    for (let k = 0; k < 24; k++) {        // achica hasta que entre a lo ancho
+      medidor.font = '700 ' + size + 'px ' + FUENTE;
+      if (medidor.measureText(txt).width <= W - 16 || size <= 9) break;
+      size -= 1;
+    }
+    if (maxN !== minN) size *= 0.75 + 0.25 * (it.n - minN) / (maxN - minN);
+    return {it: it, x: W / 2, y: 8 + paso * (i + 0.5), size: Math.round(size), txt: txt};
+  });
 }
 
 /* ---------- dibuja, ajustando la escala hasta que entren TODOS ---------- */
@@ -207,11 +271,11 @@ function dibujar(items){
       ubicados = intento;
     }
   } else {
-    for (let escala = 0.88; escala > 0.22 && !ubicados; escala *= 0.88) {
+    for (let escala = 0.88; escala > 0.08 && !ubicados; escala *= 0.88) {
       ubicados = acomodar(items, W, H, escala);
     }
   }
-  if (!ubicados) return;
+  if (!ubicados) ubicados = enColumna(items, W, H);
 
   const nuevos = {};
   const frag = document.createDocumentFragment();
